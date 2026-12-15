@@ -207,6 +207,7 @@ pub fn prompt_and_save(path: &Path) -> Result<Config> {
         fs::create_dir_all(parent)?;
     }
     fs::write(path, toml::to_string_pretty(&cfg)?)?;
+    log::info!("configuration saved to {}", path.display());
     println!("Configuration saved to {}", path.display());
     Ok(cfg)
 }

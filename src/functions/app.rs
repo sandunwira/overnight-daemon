@@ -76,26 +76,47 @@ pub fn run() -> Result<()> {
             flexi_logger::Cleanup::KeepLogFiles(5),
         )
         .start()?;
+    std::panic::set_hook(Box::new(|info| {
+        log::error!("panic: {info}");
+    }));
+    log::info!("Overnight Daemon starting");
+    let result = run_inner(data);
+    if let Err(error) = &result {
+        log::error!("Overnight Daemon stopped with an error: {error:#}");
+    } else {
+        log::info!("Overnight Daemon stopped");
+    }
+    result
+}
+
+fn run_inner(data: PathBuf) -> Result<()> {
     let mutex = winapi::single_instance();
     if mutex.is_none() {
+        log::warn!("another Overnight Daemon instance is already running");
         winapi::already_running_box();
         return Ok(());
     }
     let config_path = data.join("default.toml");
     if !config_path.exists() {
+        log::info!("configuration does not exist; opening first-run prompt");
         let console = winapi::console()?;
         config::prompt_and_save(&config_path)?;
         drop(console);
     }
     let cfg = config::load(&config_path)?;
+    log::info!("configuration loaded from {}", config_path.display());
     let state_path = data.join("state.json");
     let state = state::load(&state_path)?;
     let install_target = crate::selfinstall::install_dir()?.join("OvernightDaemon.exe");
     if std::env::current_exe()?.to_string_lossy().to_lowercase()
         != install_target.to_string_lossy().to_lowercase()
     {
+        log::info!("running from a non-installed executable");
         match crate::selfinstall::ensure_installed(mutex.unwrap()) {
-            Ok(true) => return Ok(()),
+            Ok(true) => {
+                log::info!("installed application launched");
+                return Ok(());
+            }
             Ok(false) => {}
             Err(error) => log::error!("unable to relaunch installed application: {error:#}"),
         }
@@ -121,6 +142,7 @@ pub fn run() -> Result<()> {
         rx,
     )?;
     let thread = std::thread::spawn(move || controller.run());
+    log::info!("tray application started");
     tray::run(shared, tx, cfg.clone(), state.autostart)?;
     let _ = thread.join();
     Ok(())

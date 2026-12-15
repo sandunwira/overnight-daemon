@@ -125,6 +125,7 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
                 self.quit_after_winget = true;
             }
             Cmd::WingetFinished(r) => {
+                log::info!("winget finished with result: {r}");
                 self.state.last_winget_result = Some(r);
                 let _ = save(&self.state_path, &self.state);
                 self.shared
@@ -172,6 +173,13 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
         }
         winapi::keep_awake(phase == Phase::InWindow && self.cfg.behavior.keep_awake_in_window);
         let reachable = self.qbit.ping();
+        if reachable != self.was_reachable {
+            if reachable {
+                log::info!("qBittorrent became reachable");
+            } else {
+                log::warn!("qBittorrent became unreachable");
+            }
+        }
         if self
             .shared
             .winget_busy
@@ -195,7 +203,9 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
             if self.cfg.behavior.dry_run {
                 log::info!("dry-run phase action")
             } else {
-                let _ = self.qbit.set_all(phase == Phase::InWindow);
+                if let Err(error) = self.qbit.set_all(phase == Phase::InWindow) {
+                    log::error!("unable to update qBittorrent torrents: {error:#}");
+                }
             }
         }
         self.last_phase = Some(phase);

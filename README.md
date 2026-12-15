@@ -90,6 +90,11 @@ Runtime data is stored under `%APPDATA%\OvernightDaemon`:
 
 The tray menu can open the configuration and log folders.
 
+Application logs use `INFO`, `WARN`, and `ERROR` levels. They include startup,
+configuration loading and saving, installation, relaunch attempts, qBittorrent
+reachability changes, winget results, tray errors, and panic/error details.
+Log files rotate at 1 MB and the newest five files are retained.
+
 ## Configuration
 
 The configuration is TOML. On first launch, the application opens a console
