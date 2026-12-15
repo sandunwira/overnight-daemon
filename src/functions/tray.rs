@@ -8,7 +8,7 @@ use std::{
 use tao::event::Event;
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tray_icon::{
-    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
     TrayIconBuilder,
 };
 
@@ -28,15 +28,16 @@ pub fn run(shared: Arc<Shared>, tx: Sender<Cmd>, cfg: Config, autostart: bool) -
     let run = MenuItem::new("Run winget upgrade now", true, None);
     let pause = CheckMenuItem::new("Pause all torrents", true, false, None);
     let webui = MenuItem::new("Open qBittorrent WebUI", true, None);
+    let qbit_menu = Submenu::with_items("qBittorrent", true, &[&pause, &webui])?;
+    let winget_menu = Submenu::with_items("WinGet", true, &[&run])?;
     let logs = MenuItem::new("Open log folder", true, None);
     let config = MenuItem::new("Open config file", true, None);
     let startup = CheckMenuItem::new("Start with Windows", true, autostart, None);
     let quit = MenuItem::new("Quit", true, None);
     menu.append(&status)?;
     menu.append(&monitoring)?;
-    menu.append(&run)?;
-    menu.append(&pause)?;
-    menu.append(&webui)?;
+    menu.append(&qbit_menu)?;
+    menu.append(&winget_menu)?;
     menu.append(&logs)?;
     menu.append(&config)?;
     menu.append(&startup)?;

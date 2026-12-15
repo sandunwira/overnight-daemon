@@ -183,9 +183,11 @@ dry_run = false
 The tray menu provides:
 
 - Monitoring enable/disable
-- Manual winget upgrade
-- Manual pause/resume override for all torrents
-- qBittorrent Web UI
+- qBittorrent submenu
+  - Manual pause/resume override for all torrents
+  - qBittorrent Web UI
+- WinGet submenu
+  - Manual winget upgrade
 - Log folder
 - Configuration file
 - Windows autostart enable/disable
