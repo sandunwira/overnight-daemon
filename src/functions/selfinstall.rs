@@ -30,7 +30,7 @@ pub fn ensure_installed(mutex: HANDLE) -> Result<bool> {
         .arg("/f")
         .status()?;
     let _ = fs::remove_file(task);
-    ensure_desktop_shortcut(&target)?;
+    create_desktop_shortcut(&target)?;
     unsafe {
         windows::Win32::Foundation::CloseHandle(mutex)?;
     }
@@ -63,16 +63,13 @@ pub fn ensure_installed(mutex: HANDLE) -> Result<bool> {
     Ok(false)
 }
 
-pub fn ensure_desktop_shortcut(target: &PathBuf) -> Result<()> {
+fn create_desktop_shortcut(target: &PathBuf) -> Result<()> {
     let desktop = std::env::var_os("USERPROFILE")
         .map(PathBuf::from)
         .map(|profile| profile.join("Desktop"))
         .or_else(dirs::desktop_dir)
         .context("unable to locate the desktop folder")?;
     let shortcut = desktop.join("OvernightDaemon.lnk");
-    if shortcut.exists() {
-        return Ok(());
-    }
     mslnk::ShellLink::new(target)
         .context("unable to create the desktop shortcut target")?
         .create_lnk(&shortcut)
