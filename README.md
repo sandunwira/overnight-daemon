@@ -152,7 +152,9 @@ skip_on_metered = true
 - `exclude` contains package IDs that are pinned before the upgrade command runs.
 - `skip_on_metered` is parsed but is not currently used.
 
-An upgrade runs once per daily window. Before upgrading, the daemon runs
+An upgrade runs once per daily window. When the application launches inside
+the configured window, it performs an immediate monitoring tick and starts the
+winget update. Before upgrading, the daemon runs
 `winget source update --disable-interactivity`, then runs the fully
 non-interactive `winget upgrade --all` command. It is skipped if the daemon is
 not running with administrator privileges. The tray's **Run winget upgrade now**

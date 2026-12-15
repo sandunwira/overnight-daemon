@@ -77,3 +77,14 @@ pub fn quit_box() -> i32 {
         .0
     }
 }
+
+pub fn no_updates_box() {
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            w!("No winget updates are available."),
+            w!("Overnight Daemon"),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+}

@@ -14,10 +14,35 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x01000000;
 
-pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> String {
+pub struct RunResult {
+    pub status: String,
+    pub no_updates: bool,
+}
+
+impl RunResult {
+    fn completed(status: &std::process::ExitStatus, log_path: &PathBuf) -> Self {
+        Self {
+            status: if status.success() {
+                "success".into()
+            } else {
+                format!("exit-{status}")
+            },
+            no_updates: status.success() && no_updates(log_path),
+        }
+    }
+
+    fn failed(status: impl Into<String>) -> Self {
+        Self {
+            status: status.into(),
+            no_updates: false,
+        }
+    }
+}
+
+pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> RunResult {
     let exe = which_winget();
     let Some(exe) = exe else {
-        return "missing".into();
+        return RunResult::failed("missing");
     };
     let dir = data_dir().join("logs");
     let _ = std::fs::create_dir_all(&dir);
@@ -27,7 +52,7 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> String {
     ));
     let log_path = path.clone();
     let Ok(log) = File::create(path) else {
-        return "log-error".into();
+        return RunResult::failed("log-error");
     };
     let source_update = Command::new(&exe)
         .args(["source", "update", "--disable-interactivity"])
@@ -69,7 +94,7 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> String {
                 .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
             match c.spawn() {
                 Ok(c) => c,
-                Err(_) => return "spawn-error".into(),
+                Err(_) => return RunResult::failed("spawn-error"),
             }
         }
     };
@@ -78,11 +103,11 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> String {
         match child.try_wait() {
             Ok(Some(s)) => {
                 if s.success() {
-                    return "success".into();
+                    return RunResult::completed(&s, &log_path);
                 }
                 let ids = location_required_ids(&log_path);
                 if ids.is_empty() {
-                    return format!("exit-{s}");
+                    return RunResult::completed(&s, &log_path);
                 }
                 for id in ids {
                     log::info!("skipping package requiring an install location: {id}");
@@ -111,16 +136,12 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> String {
                     );
                 let mut retry = match retry.spawn() {
                     Ok(child) => child,
-                    Err(_) => return "spawn-error".into(),
+                    Err(_) => return RunResult::failed("spawn-error"),
                 };
                 loop {
                     match retry.try_wait() {
                         Ok(Some(s)) => {
-                            return if s.success() {
-                                "success".into()
-                            } else {
-                                format!("exit-{s}")
-                            }
+                            return RunResult::completed(&s, &log_path);
                         }
                         Ok(None) => {
                             if Instant::now() > deadline {
@@ -128,7 +149,7 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> String {
                             }
                             std::thread::sleep(Duration::from_secs(5))
                         }
-                        Err(_) => return "poll-error".into(),
+                        Err(_) => return RunResult::failed("poll-error"),
                     }
                 }
             }
@@ -138,9 +159,23 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> String {
                 };
                 std::thread::sleep(Duration::from_secs(5))
             }
-            Err(_) => return "poll-error".into(),
+            Err(_) => return RunResult::failed("poll-error"),
         }
     }
+}
+
+fn no_updates(path: &PathBuf) -> bool {
+    let Ok(contents) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let lower = contents.to_lowercase();
+    [
+        "no applicable upgrade found",
+        "no installed package found matching input criteria",
+        "no upgrades available",
+    ]
+    .iter()
+    .any(|text| lower.contains(text))
 }
 
 fn location_required_ids(path: &PathBuf) -> Vec<String> {
@@ -226,6 +261,16 @@ mod tests {
             location_required_ids(&path),
             ["Blizzard.BattleNet", "Example.Package"]
         );
+
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn detects_no_updates_output() {
+        let path = std::env::temp_dir().join("overnight-daemon-winget-no-updates-test.log");
+        std::fs::write(&path, "No installed package found matching input criteria.").unwrap();
+
+        assert!(no_updates(&path));
 
         let _ = std::fs::remove_file(path);
     }
