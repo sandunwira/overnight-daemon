@@ -64,7 +64,7 @@ pub struct Behavior {
 }
 
 fn tick() -> u64 {
-    45
+    10
 }
 fn url() -> String {
     "http://127.0.0.1:8080".into()
@@ -185,7 +185,7 @@ mod tests {
             actual.schedule.end,
             NaiveTime::from_hms_opt(7, 0, 0).unwrap()
         );
-        assert_eq!(actual.schedule.tick_seconds, 45);
+        assert_eq!(actual.schedule.tick_seconds, 10);
         assert_eq!(actual.qbittorrent.url, "http://127.0.0.1:8080");
         assert_eq!(actual.qbittorrent.username, "admin");
         assert_eq!(actual.qbittorrent.password, "");

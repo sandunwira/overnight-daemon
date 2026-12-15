@@ -98,8 +98,9 @@ Log files rotate at 1 MB and the newest five files are retained.
 ## Configuration
 
 The configuration is TOML. On first launch, the application opens a console
-window and prompts for every configuration value. Press Enter to accept the
-shown default. The console closes after the resulting file is saved to
+window and prompts only for the schedule, qBittorrent URL, username, and
+password. All other values are generated from defaults. Press Enter to accept
+the shown default. The console closes after the resulting file is saved to
 `%APPDATA%\OvernightDaemon\default.toml`; the prompt does not run when that file
 already exists.
 
@@ -111,7 +112,7 @@ The prompt defaults are defined in the Rust configuration code.
 [schedule]
 start = "00:00"
 end = "07:00"
-tick_seconds = 45
+tick_seconds = 10
 ```
 
 - `start` and `end` use 24-hour `HH:mm` values.
