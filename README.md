@@ -158,6 +158,9 @@ non-interactive `winget upgrade --all` command. It is skipped if the daemon is
 not running with administrator privileges. The tray's **Run winget upgrade now**
 item starts the same process immediately.
 
+Packages that require an explicit install location are skipped by the
+non-interactive upgrade command.
+
 ### Behavior
 
 ```toml
