@@ -1,0 +1,193 @@
+# overnight-daemon
+
+Overnight Daemon is a native Windows tray application that:
+
+- pauses qBittorrent torrents outside a configured daily window;
+- resumes torrents inside the window;
+- keeps the workstation awake while the window is active;
+- runs a full `winget upgrade` once per configured window;
+- provides tray controls for monitoring, manual winget upgrades, torrent overrides, configuration, logs, and Windows autostart.
+
+The application is Windows-only and uses the Windows Task Scheduler and power APIs.
+
+## Requirements
+
+- Windows 10 or Windows 11
+- Visual Studio Build Tools with the C++ workload
+- Rust toolchain using the MSVC target
+- qBittorrent Web UI enabled for qBittorrent automation
+- `winget` available on `PATH` or at `%LOCALAPPDATA%\Microsoft\WindowsApps\winget.exe`
+
+Install the Rust MSVC toolchain:
+
+```powershell
+rustup default stable-x86_64-pc-windows-msvc
+```
+
+## Build
+
+```powershell
+cargo build --release
+```
+
+The release executable is:
+
+```text
+target\release\OvernightDaemon.exe
+```
+
+Release builds embed a `requireAdministrator` manifest. Debug builds do not embed that manifest.
+
+## Test
+
+```powershell
+cargo test
+cargo check
+```
+
+The test binaries omit the administrator manifest so tests can run from a non-elevated terminal.
+
+## Launch and installation
+
+Run from source:
+
+```powershell
+cargo run
+```
+
+On first launch, the application:
+
+1. creates `%APPDATA%\OvernightDaemon`;
+2. opens a console window and prompts for configuration if `default.toml` does
+   not exist, closes the console after saving the entered values to
+   `%APPDATA%\OvernightDaemon\default.toml`;
+3. copies itself to `%ProgramFiles%\OvernightDaemon\OvernightDaemon.exe`;
+4. creates a `OvernightDaemon` logon task with the highest available privileges;
+5. starts the installed copy.
+
+The installed executable is also registered as a logon task. The tray's **Start with Windows** option enables or disables that task.
+
+The application enforces a single running instance using a named Windows mutex.
+
+## Runtime files
+
+Runtime data is stored under `%APPDATA%\OvernightDaemon`:
+
+```text
+%APPDATA%\OvernightDaemon\
+|-- default.toml
+|-- state.json
+`-- logs\
+    |-- daemon.*
+    `-- winget-*.log
+```
+
+- `default.toml` controls the daemon.
+- `state.json` stores the last winget window/result and the autostart setting.
+- `daemon.*` contains application logs.
+- `winget-*.log` contains winget command output.
+
+The tray menu can open the configuration and log folders.
+
+## Configuration
+
+The configuration is TOML. On first launch, the application opens a console
+window and prompts for every configuration value. Press Enter to accept the
+shown default. The console closes after the resulting file is saved to
+`%APPDATA%\OvernightDaemon\default.toml`; the prompt does not run when that file
+already exists.
+
+The prompt defaults are defined in the Rust configuration code.
+
+### Schedule
+
+```toml
+[schedule]
+start = "00:00"
+end = "07:00"
+tick_seconds = 45
+```
+
+- `start` and `end` use 24-hour `HH:mm` values.
+- The start and end times must differ.
+- The window supports crossing midnight.
+- `tick_seconds` must be between 10 and 300.
+- The window ends at `end` and does not include that exact time.
+
+### qBittorrent
+
+```toml
+[qbittorrent]
+url = "http://127.0.0.1:8080"
+username = "admin"
+password = ""
+outside_window_action = "pause"
+enforce_every_tick = false
+```
+
+- `url` is the qBittorrent Web UI base URL.
+- `username` is used for qBittorrent authentication.
+- `password` is stored directly in `default.toml` and used for qBittorrent authentication.
+- `outside_window_action` accepts `pause` or `throttle`. The current controller always pauses all torrents outside the window.
+- `enforce_every_tick` applies the phase action on every tick. When false, it is applied on phase changes and when qBittorrent reconnects.
+
+### winget
+
+```toml
+[winget]
+enabled = true
+timeout_minutes = 120
+exclude = ["Valve.Steam", "qBittorrent.qBittorrent"]
+skip_on_metered = true
+```
+
+- `enabled` controls automatic winget upgrades.
+- `timeout_minutes` is the upgrade timeout. The current implementation logs a warning after this period but does not terminate the winget process.
+- `exclude` contains package IDs that are pinned before the upgrade command runs.
+- `skip_on_metered` is parsed but is not currently used.
+
+An upgrade runs once per daily window. It is skipped if the daemon is not running with administrator privileges. The tray's **Run winget upgrade now** item starts the same process immediately.
+
+### Behavior
+
+```toml
+[behavior]
+keep_awake_in_window = true
+toast_notifications = true
+lock_workstation_after_autologon = false
+dry_run = false
+```
+
+- `keep_awake_in_window` keeps the system awake while inside the configured window.
+- `dry_run` logs phase actions instead of changing qBittorrent.
+- `toast_notifications` and `lock_workstation_after_autologon` are parsed but are not currently used.
+
+## Tray controls
+
+The tray menu provides:
+
+- Monitoring enable/disable
+- Manual winget upgrade
+- Manual pause/resume override for all torrents
+- qBittorrent Web UI
+- Log folder
+- Configuration file
+- Windows autostart enable/disable
+- Quit
+
+The tray icon reflects the current application status:
+
+- **Watching**: monitoring is active and qBittorrent is reachable
+- **Downloading**: a winget upgrade is running
+- **Error**: qBittorrent is unreachable
+- **Disabled**: monitoring is disabled
+
+The status is also shown in the tray menu and tooltip. The three icons are
+embedded from `assets\tray`.
+
+When a winget upgrade is active, quitting offers to wait for the upgrade, quit immediately, or keep the application running.
+
+## Platform notes
+
+- Real first-launch UAC, Task Scheduler, and orphaned-winget behavior require Windows 10/11 acceptance testing.
+- The scheduled-task job may terminate winget when the daemon exits. The `CREATE_BREAKAWAY_FROM_JOB` fallback is included.
