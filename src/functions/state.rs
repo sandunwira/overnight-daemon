@@ -14,11 +14,13 @@ fn enabled() -> bool {
 }
 
 pub fn load(path: &Path) -> Result<State> {
-    Ok(if path.exists() {
-        serde_json::from_slice(&fs::read(path)?)?
+    if path.exists() {
+        Ok(serde_json::from_slice(&fs::read(path)?)?)
     } else {
-        State::default()
-    })
+        let state = State::default();
+        save(path, &state)?;
+        Ok(state)
+    }
 }
 pub fn save(path: &Path, state: &State) -> Result<()> {
     fs::create_dir_all(path.parent().unwrap())?;
@@ -29,4 +31,28 @@ pub fn save(path: &Path, state: &State) -> Result<()> {
         fs::rename(tmp, path)
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn load_creates_missing_state_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "overnight-daemon-state-test-{}",
+            std::process::id()
+        ));
+        let path = dir.join("state.json");
+        let _ = fs::remove_dir_all(&dir);
+
+        let state = load(&path).unwrap();
+
+        assert!(path.exists());
+        assert_eq!(state.last_winget_window, None);
+        assert_eq!(state.last_winget_result, None);
+        assert!(!state.autostart);
+
+        let _ = fs::remove_dir_all(dir);
+    }
 }

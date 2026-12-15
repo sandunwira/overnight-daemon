@@ -1,4 +1,7 @@
-use crate::{app::Shared, config::WingetConfig};
+use crate::{
+    app::{data_dir, Shared},
+    config::WingetConfig,
+};
 use std::os::windows::process::CommandExt;
 use std::{
     fs::File,
@@ -16,10 +19,7 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> String {
     let Some(exe) = exe else {
         return "missing".into();
     };
-    let dir = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join("OvernightDaemon/logs");
+    let dir = data_dir().join("logs");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join(format!(
         "winget-{}.log",
@@ -28,6 +28,25 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> String {
     let Ok(log) = File::create(path) else {
         return "log-error".into();
     };
+    let source_update = Command::new(&exe)
+        .args([
+            "source",
+            "update",
+            "--accept-source-agreements",
+            "--disable-interactivity",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log.try_clone().unwrap()))
+        .stderr(Stdio::from(log.try_clone().unwrap()))
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    match source_update {
+        Ok(status) if !status.success() => {
+            log::warn!("winget source update exited with {status}");
+        }
+        Err(error) => log::warn!("winget source update failed to start: {error}"),
+        Ok(_) => {}
+    }
     for id in &cfg.exclude {
         let _ = Command::new(&exe)
             .args(["pin", "add", "--id", id, "--exact"])
@@ -36,12 +55,6 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> String {
             .creation_flags(CREATE_NO_WINDOW)
             .status();
     }
-    let _ = Command::new(&exe)
-        .args(["upgrade", "--accept-source-agreements"])
-        .stdout(Stdio::from(log.try_clone().unwrap()))
-        .stderr(Stdio::from(log.try_clone().unwrap()))
-        .creation_flags(CREATE_NO_WINDOW)
-        .status();
     let args = [
         "upgrade",
         "--all",
