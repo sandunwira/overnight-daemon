@@ -63,7 +63,8 @@ On first launch, the application:
    `%APPDATA%\OvernightDaemon\default.toml`;
 3. copies itself to `%ProgramFiles%\OvernightDaemon\OvernightDaemon.exe`;
 4. creates a `OvernightDaemon` logon task with the highest available privileges;
-5. starts the installed copy.
+5. creates `OvernightDaemon.lnk` on the desktop;
+6. starts the installed copy.
 
 The installed executable is also registered as a logon task. The tray's **Start with Windows** option enables or disables that task.
 

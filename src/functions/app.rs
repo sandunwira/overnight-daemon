@@ -91,6 +91,9 @@ pub fn run() -> Result<()> {
     let state_path = data.join("state.json");
     let state = state::load(&state_path)?;
     let install_target = crate::selfinstall::install_dir()?.join("OvernightDaemon.exe");
+    if let Err(error) = crate::selfinstall::ensure_desktop_shortcut(&install_target) {
+        log::error!("unable to create desktop shortcut: {error:#}");
+    }
     if std::env::current_exe()?.to_string_lossy().to_lowercase()
         != install_target.to_string_lossy().to_lowercase()
     {
