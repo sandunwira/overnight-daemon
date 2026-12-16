@@ -25,13 +25,13 @@ pub fn run(shared: Arc<Shared>, tx: Sender<Cmd>, cfg: Config, autostart: bool) -
     }));
     let menu = Menu::new();
     let status = MenuItem::new("Status", false, None);
-    let monitoring = CheckMenuItem::new("Monitoring enabled", true, true, None);
-    let run = MenuItem::new("Run winget upgrade now", true, None);
-    let pause = CheckMenuItem::new("Pause all torrents", true, false, None);
+    let monitoring = CheckMenuItem::new("Monitoring Enabled", true, true, None);
+    let run = MenuItem::new("Run winget upgrade", true, None);
+    let pause = CheckMenuItem::new("Pause All", true, false, None);
     let webui = MenuItem::new("Open qBittorrent WebUI", true, None);
     let qbit_menu = Submenu::with_items("qBittorrent", true, &[&pause, &webui])?;
     let winget_menu = Submenu::with_items("WinGet", true, &[&run])?;
-    let logs = MenuItem::new("Open log folder", true, None);
+    let logs = MenuItem::new("Open Logs", true, None);
     let config = MenuItem::new("Show Configuration", true, None);
     let startup = CheckMenuItem::new("Start with Windows", true, autostart, None);
     let quit = MenuItem::new("Quit", true, None);
