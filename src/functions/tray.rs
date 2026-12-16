@@ -1,6 +1,7 @@
 use crate::{app::Shared, config::Config, controller::Cmd, icons, winapi};
 use anyhow::Result;
 use std::{
+    os::windows::process::CommandExt,
     process::Command,
     sync::{mpsc::Sender, Arc},
     time::{Duration, Instant},
@@ -31,7 +32,7 @@ pub fn run(shared: Arc<Shared>, tx: Sender<Cmd>, cfg: Config, autostart: bool) -
     let qbit_menu = Submenu::with_items("qBittorrent", true, &[&pause, &webui])?;
     let winget_menu = Submenu::with_items("WinGet", true, &[&run])?;
     let logs = MenuItem::new("Open log folder", true, None);
-    let config = MenuItem::new("Open config file", true, None);
+    let config = MenuItem::new("Show Configuration", true, None);
     let startup = CheckMenuItem::new("Start with Windows", true, autostart, None);
     let quit = MenuItem::new("Quit", true, None);
     menu.append(&status)?;
@@ -99,9 +100,15 @@ pub fn run(shared: Arc<Shared>, tx: Sender<Cmd>, cfg: Config, autostart: bool) -
                     .arg(crate::app::data_dir().join("logs"))
                     .spawn();
             } else if e.id() == config.id() {
-                let _ = Command::new("explorer.exe")
-                    .arg(crate::app::data_dir().join("default.toml"))
-                    .spawn();
+                let path = crate::app::data_dir()
+                    .join("default.toml")
+                    .to_string_lossy()
+                    .replace('/', "\\");
+                // raw_arg keeps `/select,"<path>"` verbatim; `.arg()` would quote
+                // the whole switch and Explorer would ignore it.
+                let mut cmd = Command::new("explorer.exe");
+                cmd.raw_arg(format!("/select,\"{path}\""));
+                let _ = cmd.spawn();
             } else if e.id() == startup.id() {
                 let _ = tx.send(Cmd::SetAutostart(startup.is_checked()));
             } else if e.id() == quit.id() {

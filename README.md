@@ -190,7 +190,7 @@ The tray menu provides:
 - WinGet submenu
   - Manual winget upgrade
 - Log folder
-- Configuration file
+- Show Configuration (opens File Explorer with `default.toml` selected, without opening the file)
 - Windows autostart enable/disable
 - Quit
 
