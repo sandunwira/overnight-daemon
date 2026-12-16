@@ -28,7 +28,7 @@ pub fn run(shared: Arc<Shared>, tx: Sender<Cmd>, cfg: Config, autostart: bool) -
     let monitoring = CheckMenuItem::new("Monitoring Enabled", true, true, None);
     let run = MenuItem::new("Run winget upgrade", true, None);
     let pause = CheckMenuItem::new("Pause All", true, false, None);
-    let webui = MenuItem::new("Open qBittorrent WebUI", true, None);
+    let webui = MenuItem::new("Open WebUI", true, None);
     let qbit_menu = Submenu::with_items("qBittorrent", true, &[&pause, &webui])?;
     let winget_menu = Submenu::with_items("WinGet", true, &[&run])?;
     let logs = MenuItem::new("Open Logs", true, None);
