@@ -37,11 +37,13 @@ pub fn run(shared: Arc<Shared>, tx: Sender<Cmd>, cfg: Config, autostart: bool) -
     let quit = MenuItem::new("Quit", true, None);
     menu.append(&status)?;
     menu.append(&monitoring)?;
+    menu.append(&startup)?;
+    menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&qbit_menu)?;
     menu.append(&winget_menu)?;
+    menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&logs)?;
     menu.append(&config)?;
-    menu.append(&startup)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&quit)?;
     let initial_status = shared.status();
