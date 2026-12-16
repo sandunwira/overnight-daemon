@@ -135,7 +135,7 @@ enforce_every_tick = false
 - `url` is the qBittorrent Web UI base URL.
 - `username` is used for qBittorrent authentication.
 - `password` is stored directly in `default.toml` and used for qBittorrent authentication.
-- `outside_window_action` accepts `pause` or `throttle`. The current controller always pauses all torrents outside the window.
+- `outside_window_action` accepts `pause` or `throttle`. Both values stop all torrents outside the window; no speed limiting is applied.
 - `enforce_every_tick` applies the phase action on every tick. When false, it is applied on phase changes and when qBittorrent reconnects.
 
 ### winget
@@ -149,9 +149,9 @@ skip_on_metered = true
 ```
 
 - `enabled` controls automatic winget upgrades.
-- `timeout_minutes` is the upgrade timeout. The current implementation logs a warning after this period but does not terminate the winget process.
+- `timeout_minutes` is the upgrade timeout. When it is exceeded, the winget process is terminated and the result is recorded as `timeout`.
 - `exclude` contains package IDs that are pinned before the upgrade command runs.
-- `skip_on_metered` is parsed but is not currently used.
+- `skip_on_metered` skips upgrades while the active internet connection is metered (fixed or variable cost). This applies to automatic and manual upgrades; detection failures are treated as not metered. The window is not marked as completed, so an upgrade can be retried later.
 
 An upgrade runs once per daily window. When the application launches inside
 the configured window, it performs an immediate monitoring tick and starts the
@@ -176,7 +176,8 @@ dry_run = false
 
 - `keep_awake_in_window` keeps the system awake while inside the configured window.
 - `dry_run` logs phase actions instead of changing qBittorrent.
-- `toast_notifications` and `lock_workstation_after_autologon` are parsed but are not currently used.
+- `toast_notifications` shows Windows toast notifications for phase changes, qBittorrent reachability changes, and winget start/finish. It registers the `OvernightDaemon.Toast` AppUserModelId under `HKCU` on startup.
+- `lock_workstation_after_autologon` locks the workstation about 10 seconds after startup when Windows `AutoAdminLogon` is enabled.
 
 ## Tray controls
 
@@ -209,3 +210,4 @@ When a winget upgrade is active, quitting offers to wait for the upgrade, quit i
 
 - Real first-launch UAC, Task Scheduler, and orphaned-winget behavior require Windows 10/11 acceptance testing.
 - The scheduled-task job may terminate winget when the daemon exits. The `CREATE_BREAKAWAY_FROM_JOB` fallback is included.
+- On timeout, only the direct winget process is terminated; installer child processes are not individually killed.

@@ -4,7 +4,7 @@ mod config;
 mod functions;
 
 pub use functions::{
-    app, controller, icons, qbit, selfinstall, state, tray, winapi, window, winget,
+    app, controller, icons, notify, qbit, selfinstall, state, tray, winapi, window, winget,
 };
 
 use anyhow::Result;

@@ -98,7 +98,7 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> RunResult {
             }
         }
     };
-    let deadline = Instant::now() + Duration::from_secs(cfg.timeout_minutes * 60);
+    let deadline = Instant::now() + Duration::from_secs(cfg.timeout_minutes.saturating_mul(60));
     loop {
         match child.try_wait() {
             Ok(Some(s)) => {
@@ -144,8 +144,8 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> RunResult {
                             return RunResult::completed(&s, &log_path);
                         }
                         Ok(None) => {
-                            if Instant::now() > deadline {
-                                log::warn!("winget overrun")
+                            if Instant::now() >= deadline {
+                                return terminate(&mut retry, cfg.timeout_minutes);
                             }
                             std::thread::sleep(Duration::from_secs(5))
                         }
@@ -154,14 +154,23 @@ pub fn run(cfg: &WingetConfig, _shared: &Arc<Shared>) -> RunResult {
                 }
             }
             Ok(None) => {
-                if Instant::now() > deadline {
-                    log::warn!("winget overrun")
-                };
+                if Instant::now() >= deadline {
+                    return terminate(&mut child, cfg.timeout_minutes);
+                }
                 std::thread::sleep(Duration::from_secs(5))
             }
             Err(_) => return RunResult::failed("poll-error"),
         }
     }
+}
+
+fn terminate(child: &mut std::process::Child, timeout_minutes: u64) -> RunResult {
+    log::warn!("winget exceeded the {timeout_minutes}-minute timeout; terminating");
+    if let Err(error) = child.kill() {
+        log::warn!("unable to terminate winget: {error}");
+    }
+    let _ = child.wait();
+    RunResult::failed("timeout")
 }
 
 fn no_updates(path: &PathBuf) -> bool {

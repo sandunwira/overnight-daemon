@@ -1,6 +1,7 @@
 use crate::{
     app::{Shared, TrayStatus},
     config::Config,
+    notify,
     qbit::QbitApi,
     state::{save, State},
     winapi,
@@ -72,6 +73,15 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
             quit_after_winget: false,
         })
     }
+    fn notify(&self, title: &str, body: &str) {
+        if !self.cfg.behavior.toast_notifications {
+            return;
+        }
+        if let Err(error) = notify::toast(title, body) {
+            log::warn!("unable to show notification: {error:#}");
+        }
+    }
+
     pub fn run(mut self) {
         log::info!("running initial monitoring tick");
         if let Err(error) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.tick())) {
@@ -136,6 +146,7 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
                 if manual && result.no_updates {
                     winapi::no_updates_box();
                 }
+                self.notify("winget", &format!("Upgrade finished: {}", result.status));
                 self.state.last_winget_result = Some(result.status);
                 let _ = save(&self.state_path, &self.state);
                 self.shared
@@ -186,8 +197,10 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
         if reachable != self.was_reachable {
             if reachable {
                 log::info!("qBittorrent became reachable");
+                self.notify("qBittorrent", "Web UI is reachable again");
             } else {
                 log::warn!("qBittorrent became unreachable");
+                self.notify("qBittorrent", "Web UI is unreachable");
             }
         }
         if self
@@ -203,7 +216,18 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
         }
         let changed = Some(phase) != self.last_phase;
         if changed {
-            self.override_active = false
+            self.override_active = false;
+            // Do not announce the phase detected during the initial tick.
+            if self.last_phase.is_some() {
+                if phase == Phase::InWindow {
+                    self.notify(
+                        "Download window",
+                        "Torrents will run and the PC stays awake",
+                    );
+                } else {
+                    self.notify("Download window", "Torrents will be stopped");
+                }
+            }
         }
         let reconnected = reachable && !self.was_reachable;
         if reachable
@@ -213,8 +237,11 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
             if self.cfg.behavior.dry_run {
                 log::info!("dry-run phase action")
             } else {
+                // Both accepted outside-window actions ("pause" and "throttle")
+                // stop all torrents; no speed-limit mode is applied.
                 if let Err(error) = self.qbit.set_all(phase == Phase::InWindow) {
                     log::error!("unable to update qBittorrent torrents: {error:#}");
+                    self.notify("qBittorrent", "Unable to update torrent state");
                 }
             }
         }
@@ -239,6 +266,11 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
             log::warn!("not elevated");
             return;
         }
+        if self.cfg.winget.skip_on_metered && winapi::is_metered_connection() {
+            log::info!("skipping winget upgrade on a metered connection");
+            return;
+        }
+        self.notify("winget", "Starting package upgrades");
         self.state.last_winget_window = Some(wid.to_string());
         if save(&self.state_path, &self.state).is_err() {
             return;

@@ -1,6 +1,7 @@
 pub mod app;
 pub mod controller;
 pub mod icons;
+pub mod notify;
 pub mod qbit;
 pub mod selfinstall;
 pub mod state;

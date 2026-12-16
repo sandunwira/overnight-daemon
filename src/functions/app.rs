@@ -7,7 +7,7 @@ use std::{
     },
 };
 
-use crate::{config, controller::Controller, qbit::QBit, state, tray, winapi};
+use crate::{config, controller::Controller, notify, qbit::QBit, state, tray, winapi};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -105,6 +105,9 @@ fn run_inner(data: PathBuf) -> Result<()> {
     }
     let cfg = config::load(&config_path)?;
     log::info!("configuration loaded from {}", config_path.display());
+    if cfg.behavior.toast_notifications {
+        notify::ensure_registered();
+    }
     let state_path = data.join("state.json");
     let state = state::load(&state_path)?;
     let install_target = crate::selfinstall::install_dir()?.join("OvernightDaemon.exe");
@@ -120,6 +123,13 @@ fn run_inner(data: PathBuf) -> Result<()> {
             Ok(false) => {}
             Err(error) => log::error!("unable to relaunch installed application: {error:#}"),
         }
+    }
+    if cfg.behavior.lock_workstation_after_autologon && winapi::autologon_enabled() {
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            log::info!("locking workstation after autologon");
+            winapi::lock_workstation();
+        });
     }
     let shared = Arc::new(Shared {
         monitoring: AtomicBool::new(true),
