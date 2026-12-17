@@ -25,12 +25,13 @@ pub fn run(shared: Arc<Shared>, tx: Sender<Cmd>, cfg: Config, autostart: bool) -
     }));
     let menu = Menu::new();
     let status = MenuItem::new("Status", false, None);
-    let monitoring = CheckMenuItem::new("Monitoring Enabled", true, true, None);
-    let run = MenuItem::new("Run winget upgrade", true, None);
+    let monitoring = CheckMenuItem::new("Enable Monitoring", true, true, None);
+    let check = MenuItem::new("Check for Updates", true, None);
+    let run = MenuItem::new("Download Updates", true, None);
     let pause = CheckMenuItem::new("Pause All", true, false, None);
     let webui = MenuItem::new("Open WebUI", true, None);
     let qbit_menu = Submenu::with_items("qBittorrent", true, &[&pause, &webui])?;
-    let winget_menu = Submenu::with_items("WinGet", true, &[&run])?;
+    let winget_menu = Submenu::with_items("WinGet", true, &[&check, &run])?;
     let logs = MenuItem::new("Open Logs", true, None);
     let config = MenuItem::new("Show Configuration", true, None);
     let startup = CheckMenuItem::new("Start with Windows", true, autostart, None);
@@ -85,6 +86,8 @@ pub fn run(shared: Arc<Shared>, tx: Sender<Cmd>, cfg: Config, autostart: bool) -
                     .store(enabled, std::sync::atomic::Ordering::Relaxed);
                 monitoring.set_checked(enabled);
                 let _ = tx.send(Cmd::SetMonitoring(enabled));
+            } else if e.id() == check.id() {
+                let _ = tx.send(Cmd::CheckUpdates);
             } else if e.id() == run.id() {
                 let _ = tx.send(Cmd::RunWingetNow);
             } else if e.id() == pause.id() {

@@ -19,6 +19,182 @@ pub struct RunResult {
     pub no_updates: bool,
 }
 
+pub struct CheckResult {
+    pub available: bool,
+    pub summary: String,
+}
+
+/// Lists available upgrades without installing anything.
+pub fn check(_cfg: &WingetConfig) -> CheckResult {
+    let Some(exe) = which_winget() else {
+        return CheckResult {
+            available: false,
+            summary: "winget is not available on this machine.".into(),
+        };
+    };
+    let dir = data_dir().join("logs");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(format!(
+        "winget-check-{}.log",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    ));
+    let Ok(log) = File::create(&path) else {
+        return CheckResult {
+            available: false,
+            summary: "unable to create the winget check log.".into(),
+        };
+    };
+    let status = Command::new(&exe)
+        .args([
+            "list",
+            "--upgrade-available",
+            "--accept-source-agreements",
+            "--disable-interactivity",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log.try_clone().unwrap()))
+        .stderr(Stdio::from(log.try_clone().unwrap()))
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    let status = match status {
+        Ok(status) if status.success() => status,
+        Ok(status) => {
+            return CheckResult {
+                available: false,
+                summary: format!("winget check failed: {status}"),
+            }
+        }
+        Err(error) => {
+            return CheckResult {
+                available: false,
+                summary: format!("winget check failed: {error}"),
+            }
+        }
+    };
+    let _ = status;
+    let contents = std::fs::read_to_string(&path).unwrap_or_default();
+    if no_updates_text(&contents) {
+        return CheckResult {
+            available: false,
+            summary: "No updates available.".into(),
+        };
+    }
+    let rows = update_rows(&contents);
+    // A parsed table with no package rows means winget found nothing to do.
+    // With no recognizable table, stay conservative and offer the download
+    // rather than hiding a possible upgrade.
+    let has_table = contents.lines().any(|line| {
+        let cols = table_columns(line);
+        cols.first().map_or(false, |col| *col == "Name")
+            && cols.get(1).map_or(false, |col| *col == "Id")
+    });
+    if rows.is_empty() && has_table {
+        return CheckResult {
+            available: false,
+            summary: "No updates available.".into(),
+        };
+    }
+    let summary = if rows.is_empty() {
+        "Updates are available.".into()
+    } else {
+        let lines = rows
+            .iter()
+            .map(|row| format!("{}: {} -> {}", row.name, row.version, row.available))
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!("{} update(s) available:\n\n{}", rows.len(), lines)
+    };
+    CheckResult {
+        available: true,
+        summary,
+    }
+}
+
+struct UpdateRow {
+    name: String,
+    id: String,
+    version: String,
+    available: String,
+}
+
+fn update_rows(contents: &str) -> Vec<UpdateRow> {
+    let mut rows = Vec::new();
+    for line in contents.lines() {
+        // The ID is normally the second column, but winget sometimes omits it
+        // and the version shifts into that slot. Scan the remaining columns
+        // for something that actually looks like a package ID.
+        let columns = table_columns(line);
+        let Some(name) = columns.first() else {
+            continue;
+        };
+        if *name == "Name" || name.starts_with('-') {
+            continue;
+        }
+        let Some(index) = columns
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find_map(|(i, value)| is_package_id(value).then_some(i))
+        else {
+            continue;
+        };
+        let id = columns[index];
+        if rows.iter().any(|row: &UpdateRow| row.id == id) {
+            continue;
+        }
+        let version = columns.get(index + 1).copied().unwrap_or("");
+        let available = columns.get(index + 2).copied().unwrap_or("");
+        if version.is_empty() || available.is_empty() {
+            continue;
+        }
+        rows.push(UpdateRow {
+            name: (*name).to_string(),
+            id: id.to_string(),
+            version: version.to_string(),
+            available: available.to_string(),
+        });
+    }
+    rows
+}
+
+/// Package IDs are `Publisher.Package`-shaped. Numeric groups such as
+/// `16.20326.20468` are version strings and must not be reported as updates.
+fn is_package_id(value: &str) -> bool {
+    let first = value.split('.').next().unwrap_or("");
+    value.contains('.')
+        && first.chars().any(|c| c.is_ascii_alphabetic())
+        && !value.chars().any(char::is_whitespace)
+        && value.split('.').all(|part| !part.is_empty())
+}
+
+/// Splits a winget table row on runs of two or more spaces, so package names
+/// containing single spaces stay in the first column.
+fn table_columns(line: &str) -> Vec<&str> {
+    let bytes = line.as_bytes();
+    let mut cols = Vec::new();
+    let mut last = 0;
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b' ' && bytes[i + 1] == b' ' {
+            let col = line[last..i].trim();
+            if !col.is_empty() {
+                cols.push(col);
+            }
+            while i < bytes.len() && bytes[i] == b' ' {
+                i += 1;
+            }
+            last = i;
+        } else {
+            i += 1;
+        }
+    }
+    let col = line[last..].trim();
+    if !col.is_empty() {
+        cols.push(col);
+    }
+    cols
+}
+
 impl RunResult {
     fn completed(status: &std::process::ExitStatus, log_path: &PathBuf) -> Self {
         Self {
@@ -174,9 +350,12 @@ fn terminate(child: &mut std::process::Child, timeout_minutes: u64) -> RunResult
 }
 
 fn no_updates(path: &PathBuf) -> bool {
-    let Ok(contents) = std::fs::read_to_string(path) else {
-        return false;
-    };
+    std::fs::read_to_string(path)
+        .map(|contents| no_updates_text(&contents))
+        .unwrap_or(false)
+}
+
+fn no_updates_text(contents: &str) -> bool {
     let lower = contents.to_lowercase();
     [
         "no applicable upgrade found",
@@ -272,6 +451,25 @@ mod tests {
         );
 
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn parses_upgradable_package_ids() {
+        let output = "\
+Name                                  Id                          Version   Available   Source\n\
+---------------------------------------------------------------------------------------------\n\
+Microsoft Edge                        Microsoft.Edge              1.0       2.0         winget\n\
+7-Zip                                 7zip.7zip                   23.01     24.09       winget\n\
+Microsoft Visual C++                  14.38.33130.0              14.40.33810.0 winget\n";
+        let rows = update_rows(output);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].name, "Microsoft Edge");
+        assert_eq!(rows[0].version, "1.0");
+        assert_eq!(rows[0].available, "2.0");
+        assert_eq!(rows[1].name, "7-Zip");
+        assert_eq!(rows[1].version, "23.01");
+        assert_eq!(rows[1].available, "24.09");
+        assert!(no_updates_text("No applicable upgrade found."));
     }
 
     #[test]

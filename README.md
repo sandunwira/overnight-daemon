@@ -86,7 +86,7 @@ Runtime data is stored under `%APPDATA%\OvernightDaemon`:
 - `default.toml` controls the daemon.
 - `state.json` stores the last winget window/result and the autostart setting.
 - `daemon.*` contains application logs.
-- `winget-*.log` contains winget command output.
+- `winget-*.log` contains winget command output, including `winget-check-*.log` from the Check for updates action.
 
 The tray menu can open the configuration and log folders.
 
@@ -188,7 +188,8 @@ The tray menu provides:
   - Manual pause/resume override for all torrents
   - qBittorrent Web UI
 - WinGet submenu
-  - Manual winget upgrade
+  - Check for updates — lists available upgrades as `name: version -> available` in a dialog with **Download Now** / **Download Later** buttons
+  - Download available updates — starts the upgrade immediately
 - Log folder
 - Show Configuration (opens File Explorer with `default.toml` selected, without opening the file)
 - Windows autostart enable/disable

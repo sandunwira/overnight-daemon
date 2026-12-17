@@ -1,5 +1,5 @@
 use windows::{
-    core::w,
+    core::{w, HSTRING},
     Networking::Connectivity::{NetworkCostType, NetworkInformation},
     Win32::{
         Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WIN32_ERROR},
@@ -13,7 +13,11 @@ use windows::{
             Shutdown::LockWorkStation,
             Threading::CreateMutexW,
         },
-        UI::{Shell::IsUserAnAdmin, WindowsAndMessaging::*},
+        UI::{
+            Controls::{TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOG_BUTTON},
+            Shell::IsUserAnAdmin,
+            WindowsAndMessaging::*,
+        },
     },
 };
 
@@ -170,6 +174,54 @@ pub fn quit_box() -> i32 {
         )
         .0
     }
+}
+
+pub fn info_box(text: &str) {
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            &HSTRING::from(text),
+            w!("Overnight Daemon"),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+}
+
+/// A task dialog is used instead of MessageBox because its buttons need
+/// custom labels. Returns true only for "Download".
+pub fn download_now_box(text: &str) -> bool {
+    let _com = ComGuard::new();
+    let title = HSTRING::from("Overnight Daemon");
+    let content = HSTRING::from(text);
+    let now = HSTRING::from("Download");
+    let later = HSTRING::from("Cancel");
+    let buttons = [
+        TASKDIALOG_BUTTON {
+            nButtonID: 1,
+            pszButtonText: windows::core::PCWSTR(now.as_ptr()),
+        },
+        TASKDIALOG_BUTTON {
+            nButtonID: 2,
+            pszButtonText: windows::core::PCWSTR(later.as_ptr()),
+        },
+    ];
+    let config = TASKDIALOGCONFIG {
+        cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
+        pszWindowTitle: windows::core::PCWSTR(title.as_ptr()),
+        pszContent: windows::core::PCWSTR(content.as_ptr()),
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
+        nDefaultButton: 1,
+        cxWidth: 200,
+        ..Default::default()
+    };
+    let mut chosen = 0i32;
+    unsafe {
+        if TaskDialogIndirect(&config, Some(&mut chosen), None, None).is_err() {
+            return false;
+        }
+    }
+    chosen == 1
 }
 
 pub fn no_updates_box() {

@@ -27,6 +27,10 @@ pub enum Cmd {
     PauseAll,
     ResumeAll,
     RunWingetNow,
+    CheckUpdates,
+    CheckFinished {
+        result: crate::winget::CheckResult,
+    },
     SetAutostart(bool),
     QuitAfterWinget,
     WingetFinished {
@@ -48,6 +52,7 @@ pub struct Controller<Q> {
     was_reachable: bool,
     override_active: bool,
     quit_after_winget: bool,
+    check_busy: bool,
 }
 impl<Q: QbitApi + Send + 'static> Controller<Q> {
     pub fn new(
@@ -71,6 +76,7 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
             was_reachable: false,
             override_active: false,
             quit_after_winget: false,
+            check_busy: false,
         })
     }
     fn notify(&self, title: &str, body: &str) {
@@ -130,6 +136,17 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
                 let _ = self.qbit.set_all(true);
             }
             Cmd::RunWingetNow => self.maybe_run_winget(Local::now().naive_local(), true),
+            Cmd::CheckUpdates => self.check_updates(),
+            Cmd::CheckFinished { result } => {
+                self.check_busy = false;
+                if result.available {
+                    if winapi::download_now_box(&result.summary) {
+                        self.maybe_run_winget(Local::now().naive_local(), true);
+                    }
+                } else {
+                    winapi::info_box(&result.summary);
+                }
+            }
             Cmd::SetAutostart(v) => {
                 self.state.autostart = v;
                 let _ = save(&self.state_path, &self.state);
@@ -251,6 +268,24 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
             self.maybe_run_winget(now, false)
         }
     }
+    fn check_updates(&mut self) {
+        if self.check_busy
+            || self
+                .shared
+                .winget_busy
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
+        self.check_busy = true;
+        let cfg = self.cfg.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = crate::winget::check(&cfg.winget);
+            let _ = tx.send(Cmd::CheckFinished { result });
+        });
+    }
+
     fn maybe_run_winget(&mut self, now: NaiveDateTime, manual: bool) {
         let wid = window_id(now, self.cfg.schedule.start, self.cfg.schedule.end);
         if !self.cfg.winget.enabled
