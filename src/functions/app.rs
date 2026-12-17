@@ -45,6 +45,14 @@ pub struct Shared {
 }
 
 impl Shared {
+    pub fn new() -> Self {
+        Self {
+            monitoring: AtomicBool::new(true),
+            winget_busy: AtomicBool::new(false),
+            status: AtomicU8::new(TrayStatus::Watching as u8),
+        }
+    }
+
     pub fn status(&self) -> TrayStatus {
         TrayStatus::from_u8(self.status.load(Ordering::Relaxed))
     }
@@ -131,11 +139,7 @@ fn run_inner(data: PathBuf) -> Result<()> {
             winapi::lock_workstation();
         });
     }
-    let shared = Arc::new(Shared {
-        monitoring: AtomicBool::new(true),
-        winget_busy: AtomicBool::new(false),
-        status: AtomicU8::new(TrayStatus::Watching as u8),
-    });
+    let shared = Arc::new(Shared::new());
     let qbit = QBit::new(
         &cfg.qbittorrent.url,
         &cfg.qbittorrent.username,

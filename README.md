@@ -36,7 +36,7 @@ The release executable is:
 target\release\OvernightDaemon.exe
 ```
 
-Release builds embed a `requireAdministrator` manifest. Debug builds do not embed that manifest.
+All builds embed a manifest that enables Common Controls v6 (required by the task dialog). Release builds additionally request `requireAdministrator`; debug and test builds use `asInvoker`.
 
 ## Test
 
@@ -45,7 +45,7 @@ cargo test
 cargo check
 ```
 
-The test binaries omit the administrator manifest so tests can run from a non-elevated terminal.
+The test binaries use the non-elevated manifest so tests can run from a non-elevated terminal.
 
 ## Launch and installation
 
@@ -175,6 +175,7 @@ dry_run = false
 ```
 
 - `keep_awake_in_window` keeps the system awake while inside the configured window.
+- While monitoring is enabled, qBittorrent's `sync/maindata` feed is polled about once a second: torrents added or resumed outside the window are stopped, and torrents added inside the window while paused are resumed. Full phase changes still resume or stop every torrent. Manual pauses made inside the window are left alone.
 - `dry_run` logs phase actions instead of changing qBittorrent.
 - `toast_notifications` shows Windows toast notifications for phase changes, qBittorrent reachability changes, and winget start/finish. It registers the `OvernightDaemon.Toast` AppUserModelId under `HKCU` on startup.
 - `lock_workstation_after_autologon` locks the workstation about 10 seconds after startup when Windows `AutoAdminLogon` is enabled.
@@ -185,7 +186,8 @@ The tray menu provides:
 
 - Monitoring enable/disable
 - qBittorrent submenu
-  - Manual pause/resume override for all torrents
+  - Pause All — stays enabled until unchecked; uses qBittorrent's `sync/maindata` feed to stop torrents added later or resumed manually within about a second
+  - Manual resume override for all torrents
   - qBittorrent Web UI
 - WinGet submenu
   - Check for updates — lists available upgrades as `name: version -> available` in a dialog with **Download Now** / **Download Later** buttons

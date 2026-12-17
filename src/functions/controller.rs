@@ -50,7 +50,7 @@ pub struct Controller<Q> {
     rx: Receiver<Cmd>,
     last_phase: Option<Phase>,
     was_reachable: bool,
-    override_active: bool,
+    manual_pause: bool,
     quit_after_winget: bool,
     check_busy: bool,
 }
@@ -74,7 +74,7 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
             rx,
             last_phase: None,
             was_reachable: false,
-            override_active: false,
+            manual_pause: false,
             quit_after_winget: false,
             check_busy: false,
         })
@@ -94,9 +94,19 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
             log::error!("initial tick panicked: {error:?}");
         }
         loop {
-            match self.rx.recv_timeout(std::time::Duration::from_secs(
-                self.cfg.schedule.tick_seconds,
-            )) {
+            // While monitoring (or the manual pause) is active, poll often so
+            // torrents added through qBittorrent are handled promptly.
+            let fast = self.manual_pause
+                || self
+                    .shared
+                    .monitoring
+                    .load(std::sync::atomic::Ordering::Relaxed);
+            let tick = if fast {
+                self.cfg.schedule.tick_seconds.min(1)
+            } else {
+                self.cfg.schedule.tick_seconds
+            };
+            match self.rx.recv_timeout(std::time::Duration::from_secs(tick)) {
                 Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => break,
                 Ok(cmd) => self.handle(cmd),
                 Err(RecvTimeoutError::Timeout) => {}
@@ -128,11 +138,13 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
                 self.last_phase = None
             }
             Cmd::PauseAll => {
-                self.override_active = true;
+                self.manual_pause = true;
+                self.qbit.reset_watch();
                 let _ = self.qbit.set_all(false);
             }
             Cmd::ResumeAll => {
-                self.override_active = true;
+                self.manual_pause = false;
+                self.qbit.reset_watch();
                 let _ = self.qbit.set_all(true);
             }
             Cmd::RunWingetNow => self.maybe_run_winget(Local::now().naive_local(), true),
@@ -233,7 +245,6 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
         }
         let changed = Some(phase) != self.last_phase;
         if changed {
-            self.override_active = false;
             // Do not announce the phase detected during the initial tick.
             if self.last_phase.is_some() {
                 if phase == Phase::InWindow {
@@ -247,18 +258,30 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
             }
         }
         let reconnected = reachable && !self.was_reachable;
-        if reachable
-            && !self.override_active
-            && (changed || reconnected || self.cfg.qbittorrent.enforce_every_tick)
-        {
+        if reachable {
+            let run = !self.manual_pause && phase == Phase::InWindow;
             if self.cfg.behavior.dry_run {
-                log::info!("dry-run phase action")
+                log::info!("dry-run phase action");
             } else {
-                // Both accepted outside-window actions ("pause" and "throttle")
-                // stop all torrents; no speed-limit mode is applied.
-                if let Err(error) = self.qbit.set_all(phase == Phase::InWindow) {
-                    log::error!("unable to update qBittorrent torrents: {error:#}");
-                    self.notify("qBittorrent", "Unable to update torrent state");
+                // Apply the full action on transitions and reconnects so
+                // torrents that existed before the watch started are covered.
+                if !self.manual_pause
+                    && (changed || reconnected || self.cfg.qbittorrent.enforce_every_tick)
+                {
+                    if let Err(error) = self.qbit.set_all(run) {
+                        log::error!("unable to update qBittorrent torrents: {error:#}");
+                        self.notify("qBittorrent", "Unable to update torrent state");
+                    }
+                } else if self.manual_pause && reconnected {
+                    let _ = self.qbit.set_all(false);
+                }
+                // Incremental enforcement: new torrents outside the window are
+                // stopped, and new paused torrents inside it are resumed.
+                if let Err(error) = self.qbit.enforce_watch(run) {
+                    log::warn!("maindata watch failed, using full action: {error:#}");
+                    if let Err(error) = self.qbit.set_all(run) {
+                        log::error!("unable to update qBittorrent torrents: {error:#}");
+                    }
                 }
             }
         }
@@ -327,5 +350,94 @@ impl<Q: QbitApi + Send + 'static> Controller<Q> {
             let r = crate::winget::run(&cfg.winget, &shared);
             let _ = tx.send(Cmd::WingetFinished { result: r, manual });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::Shared;
+    use std::{path::PathBuf, sync::mpsc};
+
+    #[derive(Default)]
+    struct FakeQbit {
+        calls: Vec<bool>,
+        watches: Vec<bool>,
+        resets: usize,
+    }
+
+    impl QbitApi for FakeQbit {
+        fn ping(&mut self) -> bool {
+            true
+        }
+        fn set_all(&mut self, run: bool) -> Result<()> {
+            self.calls.push(run);
+            Ok(())
+        }
+        fn reset_watch(&mut self) {
+            self.resets += 1;
+        }
+        fn enforce_watch(&mut self, run: bool) -> Result<()> {
+            self.watches.push(run);
+            Ok(())
+        }
+    }
+
+    fn controller(qbit: FakeQbit) -> Controller<FakeQbit> {
+        let mut cfg = Config::default();
+        cfg.behavior.toast_notifications = false;
+        cfg.behavior.keep_awake_in_window = false;
+        cfg.winget.enabled = false;
+        let (tx, rx) = mpsc::channel();
+        Controller::new(
+            cfg,
+            State::default(),
+            PathBuf::from("state.json"),
+            Arc::new(Shared::new()),
+            qbit,
+            tx,
+            rx,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn pause_all_watches_for_new_torrents() {
+        let mut controller = controller(FakeQbit::default());
+        controller.handle(Cmd::PauseAll);
+        controller.tick();
+        controller.tick();
+
+        assert_eq!(controller.qbit.calls, [false, false]);
+        assert_eq!(controller.qbit.watches, [false, false]);
+        assert_eq!(controller.qbit.resets, 1);
+    }
+
+    #[test]
+    fn resume_all_ends_pause_enforcement() {
+        let mut controller = controller(FakeQbit::default());
+        controller.handle(Cmd::PauseAll);
+        controller.tick();
+        controller.handle(Cmd::ResumeAll);
+        controller.tick();
+
+        assert_eq!(controller.qbit.calls, [false, false, true]);
+        assert_eq!(controller.qbit.watches.len(), 2);
+        assert!(!controller.qbit.watches[0]);
+        assert_eq!(controller.qbit.resets, 2);
+    }
+
+    #[test]
+    fn monitoring_enforces_phase_on_every_tick() {
+        let mut controller = controller(FakeQbit::default());
+        controller.tick();
+        controller.tick();
+
+        assert_eq!(controller.qbit.watches.len(), 2);
+        assert!(controller
+            .qbit
+            .watches
+            .iter()
+            .all(|run| *run == (controller.last_phase == Some(Phase::InWindow))));
     }
 }

@@ -8,14 +8,17 @@ fn main() {
             .compile()
             .expect("unable to embed application icon");
     }
-    if std::env::var_os("CARGO_CFG_WINDOWS").is_some()
-        && std::env::var("PROFILE").as_deref() == Ok("release")
-    {
-        embed_manifest(
-            new_manifest("OvernightDaemon")
-                .requested_execution_level(ExecutionLevel::RequireAdministrator),
-        )
-        .expect("unable to embed manifest");
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        // The manifest enables Common Controls v6, which TaskDialogIndirect
+        // needs. Only release binaries request elevation so tests can run
+        // from a non-elevated terminal.
+        let level = if std::env::var("PROFILE").as_deref() == Ok("release") {
+            ExecutionLevel::RequireAdministrator
+        } else {
+            ExecutionLevel::AsInvoker
+        };
+        embed_manifest(new_manifest("OvernightDaemon").requested_execution_level(level))
+            .expect("unable to embed manifest");
     }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/app.ico");
