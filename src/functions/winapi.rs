@@ -4,7 +4,7 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WIN32_ERROR},
         System::{
-            Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
+            Com::{CoIncrementMTAUsage, CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
             Console::{AllocConsole, FreeConsole, GetConsoleWindow},
             Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED},
             Registry::{
@@ -54,6 +54,16 @@ pub struct ComGuard {
 
 impl ComGuard {
     pub fn new() -> Self {
+        // Keep the process MTA alive forever. The `windows` crate caches
+        // WinRT activation factories process-wide; if the last
+        // `CoUninitialize` tears COM down, those cached factory pointers
+        // become invalid and the next WinRT call crashes.
+        static KEEP_MTA_ALIVE: std::sync::Once = std::sync::Once::new();
+        KEEP_MTA_ALIVE.call_once(|| unsafe {
+            if let Err(error) = CoIncrementMTAUsage() {
+                log::warn!("unable to keep MTA alive: {error}");
+            }
+        });
         unsafe {
             let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
             Self {
@@ -232,5 +242,22 @@ pub fn no_updates_box() {
             w!("Overnight Daemon"),
             MB_OK | MB_ICONINFORMATION,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Data::Xml::Dom::XmlDocument;
+
+    #[test]
+    fn winrt_activation_survives_com_teardown() {
+        // Before the MTA was pinned, the second activation used a dangling
+        // cached factory and crashed with an access violation.
+        for _ in 0..3 {
+            let _com = ComGuard::new();
+            let document = XmlDocument::new().unwrap();
+            document.LoadXml(&HSTRING::from("<toast/>")).unwrap();
+        }
     }
 }
